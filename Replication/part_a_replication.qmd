@@ -1,0 +1,173 @@
+---
+title: "HEARD Lab - Final Project Assignment"
+subtitle: "Project assigned by Professor Syon Bhanot"
+authors: "Charly Chen"
+format: 
+  pdf:
+    documentclass: article
+    number-sections: true
+    geometry:
+      - top=20mm
+      - left=25mm
+      - right=25mm
+      - heightrounded
+execute: 
+  message: false
+  warning: false
+  echo: false
+engine: knitr
+---
+
+## Part A: Replication and Analysis of Data
+
+For part A, which entails the replication and the subsequent quantitative analysis of data, a Quarto (`.qmd`) file is utilized alongside code in the R programming language in order to create plots and illustrate some of the main findings from the paper.
+
+In order to replicate any data from the paper's dataset, we first have to load the dataset using various R functions such as `read.xls` and install the packages that one will need in order to plot the data. These packages include `ggplot`, `knitr`, `tidyverse`, `janitor`, and `readxl`; their purposes are to allow for the easier creation of plots, tables, and data-cleaning. The `readxl` package also allows us to load our Excel file in directly (as the data was provided in the `.xls` format, which is not standard!).
+
+We first load the dataset and corresponding libraries that are utilized using the following code chunk with the `read_excel` function. We then also utilize the standard process of cleaning the data with the R function `clean_names` to refer to our variables easily.
+
+```{r}
+# Load the libraries defined earlier
+library(ggplot2)
+library(knitr)
+library(tidyverse)
+library(janitor)
+library(readxl)
+
+# Load the data (using the corresponding directory that it is stored in, if not the default one), and then clean the names of the variables
+TB = read_excel("Data/TB_data.xls")
+TB = clean_names(TB)
+```
+
+After we have loaded the dataset in as `TB`, we can begin an analysis of the dataset and answer the questions in the following order.
+
+### Question 1: Dropping Samples
+
+For question 1, in order to drop any patient that was either transferred out (`TO`) or misdiagnosed (`MD`), we use the R function `filter_out`. This allow us to drop any observation in the column `outcome` with the value `TO` or `MD`.
+
+```{r}
+# Filter the specific outcomes "TO and "MD"
+TB = filter_out(TB, outcome %in% c("TO", "MD"))
+```
+
+To report the number of patients for each group, we use the function `table`:
+
+```{r}
+TB |> count(outcome, sort = TRUE)
+```
+
+Using these results, we can construct a (nicer) table of the `outcome` groups using `knitr`. This table represents the number of patients in each group of observations.
+
+```{r}
+knitr::kable(
+  data.frame(
+    Outcome = c(
+      "Treatment Completed (TC)",
+      "Cured (C)",
+      "Lost to Follow-up (LTFU)",
+      "Died (D)",
+      "Treament Failure (TF)",
+      "Treatment Failure (F)",
+      "Transferred Out (TO)",
+      "Misdiagnosed (MD)"
+    ),
+    Number = c(
+      "539",
+      "471",
+      "63",
+      "24",
+      "5",
+      "2",
+      "0",
+      "0"
+  
+  ),
+    stringsAsFactors = FALSE
+  ),
+  col.names = c("Outcome Group", "Number of Observations"),
+  align = c("l", "l")
+)
+```
+
+### Question 2: Main Results and Between-Group Differences
+
+In order to report the share of patients with an unsuccessful outcome within each group, we can utilize a tabulation with the `filter` and `count` functions.
+
+```{r}
+TB %>%
+    filter(unsuccessful == "1") %>%
+    count(outcome)
+```
+
+The difference (in percentage points) between each group is
+
+```{r}
+TB |>
+  tabyl(group, unsuccessful) |>
+  adorn_totals("row") |>
+  adorn_percentages("row") |>
+  adorn_pct_formatting(digits = 1) |>
+  adorn_ns(position = "front")
+```
+
+Then, we can utilize the `t.test` function to compare the differences between the `unsuccessful` and `successful` observations for each group.
+
+```{r}
+t.test(unsuccessful ~ group, data = TB, var.equal = TRUE)
+```
+
+### Question 3: Recreation of Bar Plot
+
+In order to replicate the bar plot that was presented within the paper, we can utilize the `ggplot` function. We first have to compute the percentage of individuals that received an unsuccessful outcome in order to create our y-axis with the error bars (which represents the range of standard errors for our groups).
+
+To compute the % of
+
+```{r}
+figure <- TB %>%
+group_by(group) %>%
+# Using the summarize function, we can compute the standard error (using the formula that the standard error is standard deviation of each group divided by the square root of the number of observations)
+summarize(
+    std_error_unsuccessful = sd(unsuccessful) / sqrt(n()),
+    percent_unsuccessful = 100 * mean(unsuccessful)
+) %>%
+
+# We now create this new factor variable with levels 0, 1 that correspond with our control and intervention groups
+mutate(control_intervention = factor(group, levels = c(0, 1),
+                    labels = c("Control (N = 535)", "Intervention (N = 569)")
+))
+```
+
+```{r}
+knitr::kable(
+  # From our filtered "figure" dataset that we created earlier, we "transmute" (or single out) the columns that we need. 
+    
+  figure %>%
+    transmute(
+      Group = control_intervention,
+      `% Unsuccessful` = round(percent_unsuccessful, 2),
+      `Standard Error` = round(std_error_unsuccessful, 4)
+    ),
+    
+  col.names = c("Group", "% Unsuccessful", "SE of % Unsuccessful"),
+  align = c("l", "r", "r"),
+  caption = "Unsuccessful Treatment % by Control and Intervention Group"
+)
+```
+
+```{r}
+# We can use the ggplot function in order to create a bar plot of the unsuccessful outcomes by the control and treatment groups
+ggplot(figure, aes(x = control_intervention, y = percent_unsuccessful)) +
+    geom_col(fill = "goldenrod", width = 0.75) +
+
+    geom_errorbar(
+    aes(ymin = percent_unsuccessful - 100 * std_error_unsuccessful,
+        ymax = percent_unsuccessful + 100 * std_error_unsuccessful),
+    width = 0.2
+    ) +
+
+    labs(title = "Recreation of Figure 1", x = "Unsuccessful Treatment Outcomes by Trial Group", y = "Unsuccessful Outcomes (%)")
+```
+
+Revise lol
+
+### Question 4: Balance of Groups
