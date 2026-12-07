@@ -31,11 +31,12 @@ We first load the dataset and corresponding libraries that are utilized using th
 library(ggplot2)
 library(knitr)
 library(tidyverse)
+library(broom)
 library(janitor)
 library(readxl)
 
 # Load the data (using the corresponding directory that it is stored in, if not the default one), and then clean the names of the variables
-TB = read_excel("Data/TB_data.xls")
+TB = read_excel("/Users/chenc/Library/CloudStorage/OneDrive-PenguinEnterprises/Documents/Swarthmore/Sophomore/Fall Semester/HEARD/Final Project/Data/TB_data.xls")
 TB = clean_names(TB)
 ```
 
@@ -53,7 +54,7 @@ TB = filter_out(TB, outcome %in% c("TO", "MD"))
 To report the number of patients for each group, we use the function `table`:
 
 ```{r}
-TB |> count(outcome, sort = TRUE)
+TB %>% count(outcome, sort = TRUE)
 ```
 
 Using these results, we can construct a (nicer) table of the `outcome` groups using `knitr`. This table represents the number of patients in each group of observations.
@@ -120,10 +121,12 @@ t.test(unsuccessful ~ group, data = TB, var.equal = TRUE)
 
 In order to replicate the bar plot that was presented within the paper, we can utilize the `ggplot` function. We first have to compute the percentage of individuals that received an unsuccessful outcome in order to create our y-axis with the error bars (which represents the range of standard errors for our groups).
 
-To compute the % of
+After we have computed the percentage of individuals that were unsuccessful `percent_unsuccessful` (which is the mean of `unsuccessful`, as it is a binary variable), we can also calculate the standard error of unsuccessful outcomes. Then, we create a factor variable called `control_intervention` that describes our two groups (Control and Treatment). Finally, we take `percent_unsuccessful` and plot it against the two groups in a bar plot with the corresponding standard error bars in order to recreate the plot that is in the paper.
+
+A table of the calculations made and the associated bar plot is shown below.
 
 ```{r}
-figure <- TB %>%
+figure = TB %>%
 group_by(group) %>%
 # Using the summarize function, we can compute the standard error (using the formula that the standard error is standard deviation of each group divided by the square root of the number of observations)
 summarize(
@@ -168,6 +171,154 @@ ggplot(figure, aes(x = control_intervention, y = percent_unsuccessful)) +
     labs(title = "Recreation of Figure 1", x = "Unsuccessful Treatment Outcomes by Trial Group", y = "Unsuccessful Outcomes (%)")
 ```
 
-Revise lol
-
 ### Question 4: Balance of Groups
+
+The five characteristics chosen to compare the two groups (treatment and control) on are:
+
+1.  `female`: whether or not an individual is female or not; `1` indicates female, `0` indicates male.
+2.  `english`: whether or not an individual selected English rather than Swahili as their language; yes is `1`, no is `0`.
+3.  `education_numeric`: the highest level of education an individual has, from none (`0`), primary (`1`), secondary (`2`), or advanced (`3`).
+4.  `slum_dweller`: whether an individual lives in an "informal settlement"; yes is `1`, no is `0`.
+5.  `timetoclinic`: the travel time from an individual's home to the clinic, measured in minutes.
+
+Note that `timetoclinic` is the only numeric variable chosen here.
+
+Then, we can utilize the `t.test` function to compare the means of the two groups and note if their p-values meet the statistically significant threshold of less than or equal to `0.05`.
+
+```{r}
+balance <- bind_rows(
+  tidy(t.test(age ~ group, data = TB)) %>%
+    mutate(Variable = "Age (years)"),
+  tidy(t.test(female ~ group, data = TB)) %>%
+    mutate(Variable = "Female"),
+  tidy(t.test(english ~ group, data = TB)) %>%
+    mutate(Variable = "English"),
+  tidy(t.test(slum_dweller ~ group, data = TB)) %>%
+    mutate(Variable = "Slum dweller"),
+  tidy(t.test(timetoclinic ~ group, data = TB)) %>%
+    mutate(Variable = "Time to Clinic")
+)
+
+balance %>%
+  transmute(
+    Variable,
+    `Control mean` = estimate1,
+    `Intervention mean` = estimate2,
+    Difference = estimate,
+    `p-value` = p.value
+  ) %>%
+  kable(
+    col.names = c("Variable", "Control mean", "Intervention mean",
+                  "Difference", "p-value"),
+    align = c("l", "r", "r", "r", "r"),
+    caption = "Baseline characteristics by Intervention and Control",
+    digits = 3
+  )
+```
+
+Out of the five variables chosen, only one is statistically significant at the 5% level: `english`. We can use `tabyl` to compare the % of individuals that chose English within each group:
+
+```{r}
+TB |>
+  mutate(
+    group = factor(group, levels = c(0, 1),
+                   labels = c("Control", "Intervention")),
+    english = factor(english, levels = c(0, 1),
+                     labels = c("No", "Yes"))
+  ) %>%
+  tabyl(group, english) %>%
+  adorn_totals("row") %>%
+  adorn_percentages("row") %>%
+  adorn_pct_formatting(digits = 1) %>%
+  adorn_ns(position = "front")
+```
+
+Within the control group, we note that 60.6% of individuals selected English, while in the intervention group, 68.4% of individuals selected English. For the other four variables, none of them presented a statistically significant difference between the two groups.
+
+Furthermore, these results are **not** surprising. According to the overview, this is a "randomized controlled trial" where individuals would be randomly assigned to a group; that is, an individual was picked at random to be either part of the control or treatment cohorts. Having the group means of various predictors be *roughly* equal is the idealization of balance; in reality, however, there still may be some variables between groups where a statistically significant difference occurs by chance (i.e. for our variable `english`). In addition, the more tests that we run across groups, the greater the statistical likelihood of obtaining a group where a statistically significant difference does exist (this is the [multiple comparisons problem](https://en.wikipedia.org/wiki/Multiple_comparisons_problem "Multiple Comparisons Problem, which describes the greater likelihood of obtaining a statistically significant result when repeated tests are done across a dataset")).
+
+### Question 5: Re-estimation and control
+
+#### 1) Using loss to follow-up (LTFU) as an outcome variable
+
+In order to re-estimate the result using 1), we can run another `t.test` function where the loss to follow-up `outcome` is our result. We can also use the `lm`, the linear model function, to get the same result; `lm` creates a linear regression model that utilizes ordinary least squares (OLS) to get a value for the slope of the line of best fit. The slope of the line that is created is also the difference in group means.
+
+```{r}
+TB = TB |>
+  mutate(ltfu = (outcome == "LTFU"))
+  t.test(ltfu ~ group, data = TB, var.equal = TRUE)
+# We obtain the same result with the lm() function as well (which creates a linear model with our data, with group as a dummy variable). We get the same difference in means either way.
+  lm(ltfu ~ group, data = TB)
+
+# A nicer-looking table of the result is displayed below:
+q5p1 = lm(ltfu ~ group, data = TB) 
+q5p1 %>%
+  tidy(conf.int = TRUE) %>%
+  filter(term == "group") %>%
+  transmute(
+    Comparison = "Group (Intervention vs. control)",
+    Difference = estimate,
+    `Std. error` = std.error,
+    `t statistic` = statistic,
+    # The p-value displays as 0 because it is < 0.001
+    `p-value` = p.value,
+    `95% CI lower` = conf.low,
+    `95% CI upper` = conf.high
+  ) %>%
+  kable(
+    col.names = c("Comparison", "Difference", "Std. error", "t",
+                  "p-value", "95% CI lower", "95% CI upper"),
+    align = c("l", "r", "r", "r", "r", "r", "r"),
+    caption = "Effect of Treatment on Loss to Follow-up",
+    digits = 4
+  )
+```
+
+Note that the p-value is `< 0.001`, so it displays as `0`.
+
+From the result of both the `t.test` and `lm` functions, we can see that the difference in treatment and control group means is `0.0815` percentage points. This comes from the percentage lost to follow-up (LTFU) for each group: the intercept of the output from `lm` function is the control LTFU % of `0.09907`, which is 9.907%. The coefficient of the `lm` output was `-0.0815` or 8.15%, which is the percentage-point difference between the LTFU % for the treatment and control groups (treatment minus control). Therefore, the percentage LTFU for the control group is `9.907 - 8.150 = 1.76`; in other words, the LTFU % for the control group is 1.76%.
+
+The effect that was identified in the paper was that "results in the two groups were similarly large and significant when only loss to follow-up was considered". Our p-value was `<0.001`, indicating that there exists a statistically significant difference in the LTFU % between the two groups. Therefore, we can say that, for the LTFU model, the intervention reduced the probability of loss to follow-up by 8.15 percentage points, and that the **effect does hold up** for this case (that is, the treatment yielded a statistically significant difference in reducing the LTFU rate).
+
+#### 2) Controlling for baseline characteristics with `unsuccessful` as our outcome variable
+
+For the second check, where we test to see if there exists a significant difference in *probability of an unsuccessful outcome* between the intervention and control groups, we can again utilize the `lm` function, this time with more predictors:
+
+```{r}
+q5p2 = lm(unsuccessful ~ group + age + female + english + slum_dweller + timetoclinic, data = TB)
+q5p2 %>%
+  tidy(conf.int = TRUE) %>%
+  mutate(term = recode(
+    term,
+    "(Intercept)" = "Intercept",
+    "group" = "Group (Intervention vs. Control)",
+    "age" = "Age (years)",
+    "female" = "Female",
+    "english" = "English",
+    "slum_dweller" = "Slum dweller",
+    "timetoclinic" = "Travel time (minutes)"
+  )) %>%
+  transmute(
+    Term = term,
+    Estimate = estimate,
+    `Std. error` = std.error,
+    `p-value` = p.value,
+    `95% CI lower` = conf.low,
+    `95% CI upper` = conf.high
+  ) %>%
+  kable(
+    col.names = c("Term", "Estimate", "Std. error", "p-value",
+                  "95% CI lower", "95% CI upper"),
+    align = c("l", "r", "r", "r", "r", "r"),
+    caption = "Adjusted regression of unsuccessful outcome on group and baseline characteristics",
+    digits = 4
+  )
+```
+
+The main result to pull from this table is that the "estimate" (`-0.866`) of the `group` (Treatment vs. Control) term is still negative, is `8.66` (percentage points) in magnitude, and is still at a significant p-value (`p < 0.001`). This implies that the difference in unsuccessful treatment outcomes between the intervention and control groups is 8.17 percentage points, or that the intervention group's probability of an unsuccessful outcome was 8.17 percentage points lower than the control group.
+
+Compared to the magnitude of `8.15` percentage points for the regression with only the `group` term along with the original metrics, we note that the magnitude of the coefficient for the additional predictors (`8.66`) is `0.51` percentage points higher, and that the standard error of the estimate for `group` from the LTFU model (`0.0138`) is lower than the standard error of the estimate for `group` (`0.0167`) in the `unsuccessful` model. Both p-values are still statistically significant at the 5% level; both have `p < 0.001`.
+
+Therefore, after adjustment, we can still see that the difference in the treatment and control groups is still statistically significant and roughly unchanged. We can say that for the `unsuccessful` model, the treatment group had an 8.66 percentage point reduction in the probability of an unsuccessful outcome, controlling for baseline characteristics. As such, the **effect holds up** for this case as well (that is, the treatment yielded a statistically significant reduction in the probability of an unsuccessful outcome).
+
+## Part B: Original Analysis
