@@ -8,11 +8,11 @@ is organized into three folders.
 
 ## Structure
 
-The`Assignment`folder contains the `.pdf`of the paper and the assignment tasks that were completed.
+The`Assignment`folder contains a copy of the paper and the tasks that were assigned for the project`.pdf`format.
 
-The `Data` folder contains the `.xls`file with the dataset named `TB_data.xls`.
+The `Data` folder contains the `.xls`file with the dataset named `TB_data.xls`. This dataset is used to replicate the results of the paper.
 
-The `Project`folder contains a Quarto file named `part_a_replication.qmd`and another named `part_b_extension.qmd`. They describes my workflow and specific processes for the replication of the main paper alongside the outside sources, analysis of (cleaned) data, and policy memo, respectively.
+The `Project`folder contains a Quarto file named `HEARD_project.qmd`and another named. This file describes my workflow and specific processes for the replication of the main paper alongside the outside sources, analysis of (cleaned) data, and policy memo, respectively. 
 
 ## Replication
 
