@@ -18,6 +18,14 @@ execute:
 engine: knitr
 ---
 
+## Introduction
+
+The paper
+
+> Yoeli et al. (2019), "Digital Health Support in Treatment for Tuberculosis," New England Journal of Medicine 381(10): 986–987.
+
+details the usage of a digital health platform named "Keheala" in a randomized controlled trial in Nairobi, Kenya throughout January 4th, 2016 to April 14th, 2017. The researchers aimed to test if access to this platform, which consisted of text message reminders to patients that would notify them to confirm their adherence to a standardized tuberculosis treatment, would result in a greater frequency of a successful treatment. Patients that were not granted access to the platform received the same standard of care as patients with access, simply without the text message reminders. Data was then collected regarding the treatment outcomes and various demographic statistics of the "intervention" (platform access) and "control" (no platform access) groups. The replication and subsequent analysis of the data within Part A and Part B, respectively, utilize the collected data from this experiment in order to validate the results of the paper and offer original insights into the statistical and practical applications of the experiment.
+
 ## Part A: Replication and Analysis of Data
 
 For part A, which entails the replication and the subsequent quantitative analysis of data, a Quarto (`.qmd`) file is utilized alongside code in the R programming language in order to create plots and illustrate some of the main findings from the paper.
@@ -237,7 +245,7 @@ Within the control group, we note that 60.6% of individuals selected English, wh
 
 Furthermore, these results are **not** surprising. According to the overview, this is a "randomized controlled trial" where individuals would be randomly assigned to a group; that is, an individual was picked at random to be either part of the control or treatment cohorts. Having the group means of various predictors be *roughly* equal is the idealization of balance; in reality, however, there still may be some variables between groups where a statistically significant difference occurs by chance (i.e. for our variable `english`). In addition, the more tests that we run across groups, the greater the statistical likelihood of obtaining a group where a statistically significant difference does exist (this is the [multiple comparisons problem](https://en.wikipedia.org/wiki/Multiple_comparisons_problem "Multiple Comparisons Problem, which describes the greater likelihood of obtaining a statistically significant result when repeated tests are done across a dataset")).
 
-### Question 5: Re-estimation and control
+### Question 5: Re-estimation and Control
 
 #### 1) Using loss to follow-up (LTFU) as an outcome variable
 
@@ -322,3 +330,33 @@ Compared to the magnitude of `8.15` percentage points for the regression with on
 Therefore, after adjustment, we can still see that the difference in the treatment and control groups is still statistically significant and roughly unchanged. We can say that for the `unsuccessful` model, the treatment group had an 8.66 percentage point reduction in the probability of an unsuccessful outcome, controlling for baseline characteristics. As such, the **effect holds up** for this case as well (that is, the treatment yielded a statistically significant reduction in the probability of an unsuccessful outcome).
 
 ## Part B: Original Analysis
+
+### Data Cleaning and Modifications
+
+Before any analysis, it is best to qualitatively examine the dataset to look for any erroneous observations. Examples of this include logically implausible observations (such as a height/ weight that is completely out of the ordinary), or what are more formally called **outliers**. The first portion of Part B consists of a list of the various modifications made to the dataset, using R.
+
+### Memo
+
+Dear \[policymaker for health ministry\],
+
+The Keheala program, detailed within the paper
+
+> Yoeli et al. (2019), "Digital Health Support in Treatment for Tuberculosis," New England Journal of Medicine 381(10): 986–987.
+
+provides potential for the improvement of treatment attainment and retention systems across your public health network. The platform has been found to have a significant association with the increase in treatment adherence across a range of demographics; for instance, higher treatment adherence has been noted in both individuals of high and low educational attainment, both close and far away from a health provider, and even for individuals that may not have a home versus those that do.
+
+In order to reinforce my claims, I have examined three research questions with the dataset that the paper utilizes.
+
+First, to establish that the platform has a significant positive association with the standard of care for tuberculosis, I utilize a logistic-odds regression to model the probability of an individual to adhere to a treatment with the platform and without the platform.
+
+Second,
+
+```{r}
+LTFU_odds <- glm(
+  ltfu ~ group + num_hh_members + timetoclinic,
+  data = TB,
+  family = binomial
+)
+
+broom::tidy(LTFU_odds, exponentiate = TRUE, conf.int = TRUE)
+```
