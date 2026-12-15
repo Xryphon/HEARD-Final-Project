@@ -35,7 +35,7 @@ In order to replicate any data from the paper's dataset, we first have to load t
 We first load the dataset and corresponding libraries that are utilized using the following code chunk with the `read_excel` function. We then also utilize the standard process of cleaning the data with the R function `clean_names` to refer to our variables easily.
 
 ```{r}
-# Load the libraries defined earlier
+# Load the libraries defined earlier; we will need all of these!
 library(ggplot2)
 library(knitr)
 library(tidyverse)
@@ -44,7 +44,11 @@ library(janitor)
 library(readxl)
 
 # Load the data (using the corresponding directory that it is stored in, if not the default one), and then clean the names of the variables
+
+## REPLACE THIS WITH YOUR LOCAL COPY OF THE DATASET
 TB = read_excel("/Users/chenc/Library/CloudStorage/OneDrive-PenguinEnterprises/Documents/Swarthmore/Sophomore/Fall Semester/HEARD/Final Project/Data/TB_data.xls")
+
+# Standard practice to clean names, but it is probably not needed here
 TB = clean_names(TB)
 ```
 
@@ -258,7 +262,7 @@ TB = TB |>
 # We obtain the same result with the lm() function as well (which creates a linear model with our data, with group as a dummy variable). We get the same difference in means either way.
   lm(ltfu ~ group, data = TB)
 
-# A nicer-looking table of the result is displayed below:
+# A nicer-looking table of the result is displayed below (you'll see this every time a table is created; I will use knitr a lot here):
 q5p1 = lm(ltfu ~ group, data = TB) 
 q5p1 %>%
   tidy(conf.int = TRUE) %>%
@@ -363,8 +367,6 @@ TB_B <- TB %>%
     is.na(height) | height >= 50
   )
 
-# Count the add_totals_col() number of observations 
-c(observations = nrow(TB_B), ltfu_events = sum(TB_B$ltfu))
 ```
 
 ### Memo
@@ -377,11 +379,28 @@ The Keheala program, detailed within the paper
 
 provides potential for the improvement of treatment attainment and retention systems across your public health network. The platform has been found to have a significant association with the increase in treatment adherence across a range of demographics; for instance, higher treatment adherence has been noted in both individuals of high and low educational attainment, both close and far away from a health provider, and even for individuals that may not have a home versus those that do.
 
-In order to reinforce my claims, I have examined three research questions with the dataset that the paper utilizes.
+#### Summary of Results
 
-First, to establish that the platform has a significant positive association with the standard of care for tuberculosis, I utilize a logistic-odds regression to model the probability of a sample individual to adhere to a treatment with the platform and without the platform.
+Of significant interest is the "lost to follow-up" (LTFU) outcome that is represented throughout this dataset. Individuals that are lost to follow-up discontinue their treatment before it has ended, which is counted as a treatment failure.
+
+From the analysis of the dataset, the treatment effect holds across many predictors and shows a statistically significant decrease in the odds of LTFU and a statistically significant increase in the odds of a successful treatment, all other factors held constant. However, there exists one other significant predictor that affects the LTFU other than the treatment assignment - this predictor is HIV; that is, whether an individual has tested positive for HIV or not.
+
+The study shows that there exists a significant difference in the lost to follow-up rate for HIV-positive individuals that are granted access to the platform versus those that are not. This may be of significant interest, especially within vulnerable communities that may have a high proportion of individuals that are HIV-positive.
+
+#### Research Questions
+
+In order to reinforce my claims, I have examined two research questions with the dataset that the paper utilizes.
+
+The first question is if the significance of the treatment effect on `LTFU` and `successful` holds using a logistic regression model, and if there are any other predictors that may lead to an individual being lost to follow up or having a lower success chance aside from the treatment.
+
+The second question, posed as a follow-up to the first, is if, for any predictors identified other than `group` that may have a significantly different association with `LTFU` or `successful`, benefit from the treatment.
+
+#### Research Question 1
+
+First, to establish that the platform has a significant positive association with the standard of care for tuberculosis, I utilize a logistic-odds regression to model the probability of a sample individual to adhere to a treatment with the platform and without the platform. This is ideal, as `LTFU` can be modeled as a binary yes/ no variable, which fits a log-odds model. We can utilize the odds ratio of patients in the treatment group relative to the control group across a variety of predictors with the outcome variable `LTFU` to see if exists any other significant factor that may contribute to lower odds of `LTFU` other than the treatment.
 
 ```{r}
+# Create logistic regression model
 LTFU_odds <- glm(
   ltfu ~ group + num_hh_members + timetoclinic,
   data = TB_B,
@@ -417,121 +436,224 @@ LTFU_odds %>%
 
 The output of this logistic regression model informs us that the treatment effect is still significant in the logistic regression model. In fact, the number of household members and the travel time to clinic are insignificant at a 95% level. In general terms, this tells us that the logistic odds of `LTFU` differs significantly between the treatment and control groups and not so much by number of household members or the travel time to clinic.
 
-The odds ratio between the two groups informs us of how relatively different the odds between the treatment and control groups are. In this model, the odds of the intervention group of being lost to follow up is 0.1606 times that of the control group - that is, for a predicted 4 household members and 30 minute travel time to clinic individual, we expect that the probability of being lost to follow up is **1.55%** for the intervention group and **8.92%** for the control group. In short, if we predict for individuals of the same (constant) household members and travel time, the treatment has a significant association in reducing the LTFU probability by roughly **5.8 times** that of the control group.
+The odds ratio between the two groups informs us of how relatively different the odds between the treatment and control groups are. In this model, the odds of the intervention group of being lost to follow up is 0.1606 times that of the control group. Converting this to probabilities with a sample individual, for an individual with 4 members in their household and a 30 minute travel time to clinic, we expect that the probability of being lost to follow up is **1.55%** for the intervention group and **8.92%** for the control group. In short, if we predict for individuals of the same (constant) household members and travel time, the treatment has a significant association in reducing the LTFU probability by roughly **5.8 times** that of the control group.
 
 We can extrapolate this simple model to a larger model that comprises of many of our predictors within this dataset.
 
 ```{r}
-# Base model (same specification as LTFU_odds)
-m_base  <- glm(ltfu ~ group + num_hh_members + timetoclinic,
-               data = TB_B, family = binomial)
-m_group <- glm(ltfu ~ group, data = TB_B, family = binomial)
+# Drop any missing values for the following variables
+TB_B_model <- TB_B %>%
+  drop_na(ltfu, group, num_hh_members, timetoclinic,
+          hiv, female, new_patient, slum_dweller, nutr_sup_yes)
 
-#------------------------------------------------------------------
-# 1. Does adding household size and travel time improve on group alone?
-#------------------------------------------------------------------
-anova(m_group, m_base, test = "Chisq")
-AIC(m_group, m_base)
+# Extended model for many predictors
+LTFU_odds_extended <- glm(
+  ltfu ~ group + num_hh_members + timetoclinic +
+    hiv + female + new_patient + slum_dweller + nutr_sup_yes,
+  data = TB_B_model,
+  family = binomial
+)
 
-#------------------------------------------------------------------
-# 2. Add each categorical factor individually and compare to the base model
-#    (likelihood-ratio test; each factor uses its own complete cases)
-#------------------------------------------------------------------
-categorical_vars <- c("female", "english", "slum_dweller", "new_patient",
-                      "smear_positive", "hiv", "prev_trt",
-                      "education_numeric", "employment", "nutr_sup_yes")
-
-compare_factor <- function(v) {
-  d <- TB_B |> filter(!is.na(.data[[v]]))
-  m0 <- glm(ltfu ~ group + num_hh_members + timetoclinic,
-            data = d, family = binomial)
-  rhs <- if (v %in% c("education_numeric", "employment")) {
-    paste0("factor(", v, ")")
-  } else {
-    v
-  }
-  m1 <- glm(as.formula(paste(
-    "ltfu ~ group + num_hh_members + timetoclinic +", rhs
-  )), data = d, family = binomial)
-
-  lrt <- anova(m0, m1, test = "Chisq")
-  data.frame(
-    variable = v,
-    n = nobs(m1),
-    events = sum(m1$y),
-    df = lrt$Df[2],
-    LRT = lrt$Deviance[2],
-    p_value = lrt$`Pr(>Chi)`[2],
-    AIC_base = AIC(m0),
-    AIC_full = AIC(m1)
+# Table output
+LTFU_odds_extended %>%
+  tidy(exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(term = recode(
+    term,
+    "(Intercept)" = "Intercept",
+    "group" = "Group (Intervention vs. Control)",
+    "num_hh_members" = "Number of household members",
+    "timetoclinic" = "Travel time to clinic (minutes)",
+    "hiv" = "HIV positive",
+    "female" = "Female",
+    "new_patient" = "New patient",
+    "slum_dweller" = "Slum dweller",
+    "nutr_sup_yes" = "Nutritional support"
+  )) %>%
+  transmute(
+    Term = term,
+    `Odds ratio` = estimate,
+    `Std. error` = std.error,
+    `z statistic` = statistic,
+    `p-value` = p.value,
+    `95% CI lower` = conf.low,
+    `95% CI upper` = conf.high
+  ) %>%
+  kable(
+    col.names = c("Term", "Odds ratio", "Std. error", "z", "p-value",
+                  "95% CI lower", "95% CI upper"),
+    align = c("l", "r", "r", "r", "r", "r", "r"),
+    caption = "Extended logistic regression of loss to follow-up on treatment, travel burden, and selected predictors",
+    digits = 4
   )
-}
 
-purrr::map_dfr(categorical_vars, compare_factor)
-
-#------------------------------------------------------------------
-# 3. Full categorical model on the common complete-case sample
-#    Compare nested models on the SAME rows so the LRT is valid.
-#------------------------------------------------------------------
-all_terms <- c("group", "num_hh_members", "timetoclinic", "female", "english",
-               "slum_dweller", "new_patient", "smear_positive", "hiv", "prev_trt",
-               "factor(education_numeric)", "factor(employment)", "nutr_sup_yes")
-
-d_complete <- TB_B |>
-  drop_na(ltfu, group, num_hh_members, timetoclinic, female, english,
-          slum_dweller, new_patient, smear_positive, hiv, prev_trt,
-          education_numeric, employment, nutr_sup_yes)
-
-m_base_cc <- glm(ltfu ~ group + num_hh_members + timetoclinic,
-                 data = d_complete, family = binomial)
-m_full <- glm(
-  as.formula(paste("ltfu ~", paste(all_terms, collapse = " + "))),
-  data = d_complete, family = binomial
-)
-
-cat("Complete-case N:", nrow(d_complete), " events:", sum(d_complete$ltfu), "\n")
-anova(m_base_cc, m_full, test = "Chisq")
-AIC(m_base_cc, m_full)
-
-# Variable-wise likelihood-ratio tests in the full model
-drop_lrt <- function(term) {
-  f0 <- as.formula(paste("ltfu ~",
-                         paste(setdiff(all_terms, term), collapse = " + ")))
-  m0 <- glm(f0, data = d_complete, family = binomial)
-  lrt <- anova(m0, m_full, test = "Chisq")
-  data.frame(term = term,
-             df = lrt$Df[2],
-             LRT = lrt$Deviance[2],
-             p_value = lrt$`Pr(>Chi)`[2])
-}
-
-purrr::map_dfr(all_terms, drop_lrt)
-
-#------------------------------------------------------------------
-# 4. Categorical versions of the numeric predictors
-#------------------------------------------------------------------
-m_hh_cat  <- glm(ltfu ~ group + factor(num_hh_members) + timetoclinic,
-                 data = TB_B, family = binomial)
-m_tt_cat  <- glm(ltfu ~ group + num_hh_members + factor(timetoclinic),
-                 data = TB_B, family = binomial)
-m_age_cat <- glm(
-  ltfu ~ group + num_hh_members + timetoclinic +
-    factor(cut(age, c(-Inf, 18, 30, 45, Inf))),
-  data = TB_B, family = binomial
-)
-
-anova(m_base, m_hh_cat, test = "Chisq")
-anova(m_base, m_tt_cat, test = "Chisq")
-anova(m_base, m_age_cat, test = "Chisq")
-
-#------------------------------------------------------------------
-# 5. Facility/site fixed effects (site from patient_id prefix)
-#------------------------------------------------------------------
-m_site <- glm(
-  ltfu ~ group + num_hh_members + timetoclinic +
-    factor(substr(patient_id, 1, 3)),
-  data = TB_B, family = binomial
-)
-
-anova(m_base, m_site, test = "Chisq")
 ```
+
+The interesting results from this larger regression are that the `group` odds-ratio is roughly of the same magnitude, still significant with a very small p-value (below the thousandths), and that many of the other variables are still not very significantly associated with `LTFU`. Even when adding in other predictors, the effect of the treatment still decreases the probability of `LTFU` by around six times.
+
+There are some interesting observations to be made about the odds for specific predictors this time around, however. For HIV positive vs. HIV negative individuals, we can note that HIV positive individuals have roughly twice the odds (105% higher odds) than HIV negative individuals, going based off of the odds-ratio that tells us the relative odds for HIV positive individuals to negative ones. This is statistically significant, so it tells us that there is a measurable difference in `LTFU` between HIV positive and negative individuals.
+
+Furthermore, the other close-to-statistical-significant result is for `new_patient`. We can observe that new patients have a 2.9153 times the odds of LTFU than a previously treated patient. However, this result is not statistically significant at a 5% level, so it is suggestive.
+
+In summary, the logistic regression model informs us that
+
+1.  The odds-ratio of `group` is relatively constant across additional predictors, with treatment individuals having \~0.16 times the odds of a control individual to be lost to follow up, retaining its statistical significance.
+2.  HIV-positive individuals have roughly twice the odds to be lost to follow up, indicating that more observation and possible field testing or qualitative examination in order to understand why HIV-positive status may lead to a higher rate of not following the treatment.
+3.  Other predictors are mostly not statistically significant, indicating that they provide little evidence of an association on whether an individual is lost to follow up or not.
+
+We can also do a similar regression for `successful` outcomes, and note if the intervention has any significant association with a treatment success:
+
+```{r}
+# Define successful treatment, drop missing cases
+TB_B_success <- TB_B %>%
+  mutate(success = outcome %in% c("TC", "C")) %>%
+  drop_na(success, group, num_hh_members, timetoclinic,
+          hiv, female, new_patient, slum_dweller, nutr_sup_yes)
+
+# Extended logistic regression for successful treatment
+success_odds_extended <- glm(
+  success ~ group + num_hh_members + timetoclinic +
+    hiv + female + new_patient + slum_dweller + nutr_sup_yes,
+  data = TB_B_success,
+  family = binomial
+)
+
+# Table output
+success_odds_extended %>%
+  tidy(exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(term = recode(
+    term,
+    "(Intercept)" = "Intercept",
+    "group" = "Group (Intervention vs. Control)",
+    "num_hh_members" = "Number of household members",
+    "timetoclinic" = "Travel time to clinic (minutes)",
+    "hiv" = "HIV positive",
+    "female" = "Female",
+    "new_patient" = "New patient",
+    "slum_dweller" = "Slum dweller",
+    "nutr_sup_yes" = "Nutritional support"
+  )) %>%
+  transmute(
+    Term = term,
+    `Odds ratio` = estimate,
+    `Std. error` = std.error,
+    `z statistic` = statistic,
+    `p-value` = p.value,
+    `95% CI lower` = conf.low,
+    `95% CI upper` = conf.high
+  ) %>%
+  kable(
+    col.names = c("Term", "Odds ratio", "Std. error", "z", "p-value",
+                  "95% CI lower", "95% CI upper"),
+    align = c("l", "r", "r", "r", "r", "r", "r"),
+    caption = "Extended logistic regression of successful treatment on group, travel burden, and selected characteristics",
+    digits = 4
+  )
+
+```
+
+Here, the interpretation of our odds ratios are relatively similar. We observe that the odds ratio for `group` is 3.2484, indicating that individuals in the intervention group had \~3.25 the odds of the control group of having a successful treatment on average, with all other predictors constant. Similar to the `LTFU` logistic regression, other predictors do not have statistically significant odds ratios except for `HIV`, where HIV positive individuals have 1/2 the odds of a successful treatment on average compared to HIV negative ones, with all other predictors constant. Again, this emphasizes the need for qualitative analysis regarding HIV positive individuals to observe why treatment success rates may be lower than HIV negative ones.
+
+#### Research Question 2
+
+For the second question, as HIV status is our statistically significant predictor amongst the ones that have been examined, it is natural to utilize an interaction term with `group * hiv` with our outcome `LTFU` in order to evaluate if the treatment has any association with HIV on the lost to follow up.
+
+Our regression this time will be simpler, with a logistic-regression being run with only the `group`, `hiv`, and `group * hiv` predictors and `LTFU` as the outcome. Our baseline group is HIV negative individuals in the control group.
+
+We can do this using the following logistic regression:
+
+```{r}
+m_hiv_simple <- glm(
+  ltfu ~ group + hiv + group * hiv,
+  data = TB_B |> filter(!is.na(hiv)),
+  family = binomial
+)
+
+# Regression table
+hiv_simple_coef_table <- m_hiv_simple %>%
+  tidy(exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(term = recode(
+    term,
+    "(Intercept)" = "Intercept",
+    "group" = "Group (Intervention vs. Control)",
+    "hiv" = "HIV positive, control group",
+    "group:hiv" = "Interaction: Group × HIV positive"
+  )) %>%
+  transmute(
+    Term = term,
+    `Odds ratio` = estimate,
+    `Std. error` = std.error,
+    `z statistic` = statistic,
+    `p-value` = p.value,
+    `95% CI lower` = conf.low,
+    `95% CI upper` = conf.high
+  )
+
+hiv_simple_coef_table %>%
+  kable(
+    col.names = c("Term", "Odds ratio", "Std. error", "z", "p-value",
+                  "95% CI lower", "95% CI upper"),
+    align = c("l", "r", "r", "r", "r", "r", "r"),
+    caption = "Log-regression of LTFU on group, HIV status, and their interaction with baseline as HIV-negative in control group",
+    digits = 4
+  )
+
+# Predicted LTFU table
+hiv_prediction_table <- expand.grid(
+  group = c(0, 1),
+  hiv = c(0, 1)
+) %>%
+  mutate(
+    predicted_ltfu = predict(m_hiv_simple, newdata = ., type = "response"),
+    group = factor(group, levels = c(0, 1),
+                   labels = c("Control", "Intervention")),
+    hiv = factor(hiv, levels = c(0, 1),
+                 labels = c("HIV-negative", "HIV-positive"))
+  ) %>%
+  transmute(
+    `HIV status` = hiv,
+    Group = group,
+    `Predicted LTFU (%)` = round(100 * predicted_ltfu, 2)
+  )
+
+hiv_prediction_table %>%
+  kable(
+    col.names = c("HIV status", "Group", "Predicted LTFU (%)"),
+    align = c("l", "l", "r"),
+    caption = "Predicted LTFU from the group-by-HIV interaction model"
+  )
+```
+
+The interaction term logistic-regression model tells us that
+
+1.  The intervention is associated with lower odds of LTFU among HIV-negative patients, from the statistical significance of the `group` term among HIV-negative individuals
+2.  HIV-positive individuals in the control group have higher odds of LTFU.
+3.  The interaction term is barely not statistically significant.
+4.  The predicted LTFU % is significantly lower for HIV-positive individuals in the intervention group than it is compared to HIV-positive individuals in the control group.
+
+Specifically for 4., the HIV prediction table predicts the LTFU by HIV status and if an individual was in the control/ intervention group; we note that HIV-positive individuals in the intervention group had a very low rate of LTFU. However, there is only one LTFU event (that is, there is only one person with HIV-positive in the intervention group), so the true effect of the treatment for HIV individuals should be better explored in future experimentation to see if the effect of the treatment on decreasing the LTFU for HIV-positive individuals holds.
+
+#### Practical Implications and Limitations
+
+Tuberculosis treatments require immense adherence to the treatment, often for [periods of four or more months](https://www.cdc.gov/tb/webcourses/TB101/page16411.html). As such, retaining individuals' compliance may be difficult if risk factors for neglecting the treatment are not understood.
+
+One of the factors demonstrated in the statistical analysis above is the fact that, for HIV-positive individuals, there are significantly higher odds of being lost to follow-up. This was quantified using the interaction model, but would require qualitative studies to establish a casual relationship between why HIV-positive individuals may neglect their treatment more often than HIV-negative users.
+
+One possibility is the fact that tuberculosis is considered an "opportunistic infection", where the risk of obtaining tuberculosis is [increased](https://www.cdc.gov/tb/hcp/clinical-care/hiv.html) amongst individuals with HIV. It is [noted](https://hivinfo.nih.gov/understanding-hiv/fact-sheets/hiv-and-tuberculosis-tb) by the National Institute of Health that
+
+> Taking certain HIV and TB medicines at the same time can increase the risk of drug-drug interactions and side effects.
+
+Logically, it is possible that individuals with both HIV and TB may discontinue treatment early if there is a confounding side effect from one or more of the medications they utilize to treat either condition. In fact, this leads to a discussion about the limitations of the study.
+
+For one, HIV-positive individuals are more likely to get tuberculosis on average, according to the [United States Center for Disease Control:](https://www.cdc.gov/tb/hcp/clinical-care/hiv.html)
+
+> For people with HIV and TB infection who are not on antiretroviral therapy, the risk of developing TB disease rises to 7% to 10% **each year.**
+
+Therefore, the issue of confounding variables that we have not directly observed here comes into play. If the HIV-positive individuals were not actively taking their medicine (the status of which was not recorded in the dataset), then they were more likely to obtain tuberculosis and possibly face worse treatment outcomes, as untreated HIV in conjunction with tuberculosis is deadly. Furthermore, for individuals that face potential drug-drug interactions, individuals with HIV and tuberculosis may elect to stop taking one of their medications, which may also lead to worse treatment outcomes.
+
+Furthermore, in the context of omitted variables, it is also possible to develop different types of tuberculosis, which were not observed here; namely, drug-susceptible or [drug-resistant tuberculosis](https://www.cdc.gov/tb/hcp/clinical-overview/drug-resistant-tuberculosis-disease.html). The former responds to tuberculosis medication, while the latter resists medication that is provided. The dataset did not make a distinction in which type of tuberculosis that it treated, so individuals with the drug-resistance tuberculosis might tend towards negative treatment outcomes despite the standard of care given, as even if an individual follows their regimen, their tuberculosis might be inherently harder to be rid of. This was not reflected within the study; no distinction was made between the types of tuberculosis examined.
+
+Even with this limitation, however, I would recommend the Keheala platform, as it shows strong signs of a positive association with a successful treatment outcome. For your administration, emphasis should be placed on HIV-positive individuals without access to the platform to identify why treatment rates may differ significantly from those that are granted access to the platform. For all other predictors, the treatment appears to have a positive impact regardless of one's sex, number of household members, and travel time to a clinic, among other variables.
+
+Sincerely,
+
+Charly Chen
