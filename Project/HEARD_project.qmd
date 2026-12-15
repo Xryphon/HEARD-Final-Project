@@ -333,7 +333,39 @@ Therefore, after adjustment, we can still see that the difference in the treatme
 
 ### Data Cleaning and Modifications
 
-Before any analysis, it is best to qualitatively examine the dataset to look for any erroneous observations. Examples of this include logically implausible observations (such as a height/ weight that is completely out of the ordinary), or what are more formally called **outliers**. The first portion of Part B consists of a list of the various modifications made to the dataset, using R.
+Before any analysis, it is best to qualitatively examine the dataset to look for any erroneous observations. Examples of this include logically implausible observations (such as a height/ weight that is completely out of the ordinary), or what are more formally called **outliers**. This first portion of Part B consists of a list of the various modifications made to the dataset, using R.
+
+#### Missing Predictors
+
+There are some observations that appear to be missing predictors. Seven observations are missing `num_hh_members` or `timetoclinic`. All seven of these variables have the outcome `TC`. As these predictors are missing, we will drop these seven observations, leaving the dataset with 1,097 observations.
+
+#### Implausible Heights and Weights
+
+Four observations have height or weight values that are not biologically plausible: two adults (of ages 25 and 32) are recorded as weighing 1.65 kg, a 1-year-old weighing 0.70 kg, and a 1.16-year-old with a height of 43 cm. For reference, in the Imperial scale, these would be weights/ heights of 3.64 pounds, 1.54 pounds, and 16.93 inches. It is highly unlikely that adults would weigh 1.65 kilograms, a 1-year-old child only weights 1.54 pounds, and that another roughly 1-year-old has a height of only 16.93 inches.
+
+These observations likely stem from data-entry errors that were made, and can be considered outliers within our dataset. As such, they can be reasonably excluded from our dataset because of these implausible values that would skew various metrics within a linear regression.
+
+#### Retained Observations
+
+There are also some observations with values for predictors that may seem odd, but were left in for Part B. For instance, `num_hh_members = 0` is present for 248 of the 1,093 (22.7%) of remaining patients. The likely interpretation of this is that the respondent likely lives alone.
+
+The travel times that range from 2 to 180 minutes are plausible, with clustering at 10, 15, 20, 30, and 60 minutes being indicative of travel time grouping (rounding). Extreme but biologically possible heights and weights (for example, adults that are 207–209 cm tall) are also retained.
+
+The modifications are reflected in the following code chunk. We utilize the filter function to generate a new dataset `TB_B`, with the omissions that are described above.
+
+```{r}
+TB_B <- TB %>%
+  filter(
+    !is.na(num_hh_members),
+    !is.na(timetoclinic),
+    is.na(num_weight) | num_weight >= 2,
+    is.na(num_weight) | age < 18 | num_weight >= 25,
+    is.na(height) | height >= 50
+  )
+
+# Count the add_totals_col() number of observations 
+c(observations = nrow(TB_B), ltfu_events = sum(TB_B$ltfu))
+```
 
 ### Memo
 
@@ -347,16 +379,159 @@ provides potential for the improvement of treatment attainment and retention sys
 
 In order to reinforce my claims, I have examined three research questions with the dataset that the paper utilizes.
 
-First, to establish that the platform has a significant positive association with the standard of care for tuberculosis, I utilize a logistic-odds regression to model the probability of an individual to adhere to a treatment with the platform and without the platform.
-
-Second,
+First, to establish that the platform has a significant positive association with the standard of care for tuberculosis, I utilize a logistic-odds regression to model the probability of a sample individual to adhere to a treatment with the platform and without the platform.
 
 ```{r}
 LTFU_odds <- glm(
   ltfu ~ group + num_hh_members + timetoclinic,
-  data = TB,
+  data = TB_B,
   family = binomial
 )
 
-broom::tidy(LTFU_odds, exponentiate = TRUE, conf.int = TRUE)
+LTFU_odds %>%
+  tidy(exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(term = recode(
+    term,
+    "(Intercept)" = "Intercept",
+    "group" = "Group (Intervention vs. Control)",
+    "num_hh_members" = "Number of household members",
+    "timetoclinic" = "Travel time to clinic (minutes)"
+  )) %>%
+  transmute(
+    Term = term,
+    `Odds ratio` = estimate,
+    `Std. error` = std.error,
+    `z statistic` = statistic,
+    `p-value` = p.value,
+    `95% CI lower` = conf.low,
+    `95% CI upper` = conf.high
+  ) %>%
+  kable(
+    col.names = c("Term", "Odds ratio", "Std. error", "z", "p-value",
+                  "95% CI lower", "95% CI upper"),
+    align = c("l", "r", "r", "r", "r", "r", "r"),
+    caption = "Logistic regression of loss to follow-up on group, household size, and travel time",
+    digits = 4
+  )
+```
+
+The output of this logistic regression model informs us that the treatment effect is still significant in the logistic regression model. In fact, the number of household members and the travel time to clinic are insignificant at a 95% level. In general terms, this tells us that the logistic odds of `LTFU` differs significantly between the treatment and control groups and not so much by number of household members or the travel time to clinic.
+
+The odds ratio between the two groups informs us of how relatively different the odds between the treatment and control groups are. In this model, the odds of the intervention group of being lost to follow up is 0.1606 times that of the control group - that is, for a predicted 4 household members and 30 minute travel time to clinic individual, we expect that the probability of being lost to follow up is **1.55%** for the intervention group and **8.92%** for the control group. In short, if we predict for individuals of the same (constant) household members and travel time, the treatment has a significant association in reducing the LTFU probability by roughly **5.8 times** that of the control group.
+
+We can extrapolate this simple model to a larger model that comprises of many of our predictors within this dataset.
+
+```{r}
+# Base model (same specification as LTFU_odds)
+m_base  <- glm(ltfu ~ group + num_hh_members + timetoclinic,
+               data = TB_B, family = binomial)
+m_group <- glm(ltfu ~ group, data = TB_B, family = binomial)
+
+#------------------------------------------------------------------
+# 1. Does adding household size and travel time improve on group alone?
+#------------------------------------------------------------------
+anova(m_group, m_base, test = "Chisq")
+AIC(m_group, m_base)
+
+#------------------------------------------------------------------
+# 2. Add each categorical factor individually and compare to the base model
+#    (likelihood-ratio test; each factor uses its own complete cases)
+#------------------------------------------------------------------
+categorical_vars <- c("female", "english", "slum_dweller", "new_patient",
+                      "smear_positive", "hiv", "prev_trt",
+                      "education_numeric", "employment", "nutr_sup_yes")
+
+compare_factor <- function(v) {
+  d <- TB_B |> filter(!is.na(.data[[v]]))
+  m0 <- glm(ltfu ~ group + num_hh_members + timetoclinic,
+            data = d, family = binomial)
+  rhs <- if (v %in% c("education_numeric", "employment")) {
+    paste0("factor(", v, ")")
+  } else {
+    v
+  }
+  m1 <- glm(as.formula(paste(
+    "ltfu ~ group + num_hh_members + timetoclinic +", rhs
+  )), data = d, family = binomial)
+
+  lrt <- anova(m0, m1, test = "Chisq")
+  data.frame(
+    variable = v,
+    n = nobs(m1),
+    events = sum(m1$y),
+    df = lrt$Df[2],
+    LRT = lrt$Deviance[2],
+    p_value = lrt$`Pr(>Chi)`[2],
+    AIC_base = AIC(m0),
+    AIC_full = AIC(m1)
+  )
+}
+
+purrr::map_dfr(categorical_vars, compare_factor)
+
+#------------------------------------------------------------------
+# 3. Full categorical model on the common complete-case sample
+#    Compare nested models on the SAME rows so the LRT is valid.
+#------------------------------------------------------------------
+all_terms <- c("group", "num_hh_members", "timetoclinic", "female", "english",
+               "slum_dweller", "new_patient", "smear_positive", "hiv", "prev_trt",
+               "factor(education_numeric)", "factor(employment)", "nutr_sup_yes")
+
+d_complete <- TB_B |>
+  drop_na(ltfu, group, num_hh_members, timetoclinic, female, english,
+          slum_dweller, new_patient, smear_positive, hiv, prev_trt,
+          education_numeric, employment, nutr_sup_yes)
+
+m_base_cc <- glm(ltfu ~ group + num_hh_members + timetoclinic,
+                 data = d_complete, family = binomial)
+m_full <- glm(
+  as.formula(paste("ltfu ~", paste(all_terms, collapse = " + "))),
+  data = d_complete, family = binomial
+)
+
+cat("Complete-case N:", nrow(d_complete), " events:", sum(d_complete$ltfu), "\n")
+anova(m_base_cc, m_full, test = "Chisq")
+AIC(m_base_cc, m_full)
+
+# Variable-wise likelihood-ratio tests in the full model
+drop_lrt <- function(term) {
+  f0 <- as.formula(paste("ltfu ~",
+                         paste(setdiff(all_terms, term), collapse = " + ")))
+  m0 <- glm(f0, data = d_complete, family = binomial)
+  lrt <- anova(m0, m_full, test = "Chisq")
+  data.frame(term = term,
+             df = lrt$Df[2],
+             LRT = lrt$Deviance[2],
+             p_value = lrt$`Pr(>Chi)`[2])
+}
+
+purrr::map_dfr(all_terms, drop_lrt)
+
+#------------------------------------------------------------------
+# 4. Categorical versions of the numeric predictors
+#------------------------------------------------------------------
+m_hh_cat  <- glm(ltfu ~ group + factor(num_hh_members) + timetoclinic,
+                 data = TB_B, family = binomial)
+m_tt_cat  <- glm(ltfu ~ group + num_hh_members + factor(timetoclinic),
+                 data = TB_B, family = binomial)
+m_age_cat <- glm(
+  ltfu ~ group + num_hh_members + timetoclinic +
+    factor(cut(age, c(-Inf, 18, 30, 45, Inf))),
+  data = TB_B, family = binomial
+)
+
+anova(m_base, m_hh_cat, test = "Chisq")
+anova(m_base, m_tt_cat, test = "Chisq")
+anova(m_base, m_age_cat, test = "Chisq")
+
+#------------------------------------------------------------------
+# 5. Facility/site fixed effects (site from patient_id prefix)
+#------------------------------------------------------------------
+m_site <- glm(
+  ltfu ~ group + num_hh_members + timetoclinic +
+    factor(substr(patient_id, 1, 3)),
+  data = TB_B, family = binomial
+)
+
+anova(m_base, m_site, test = "Chisq")
 ```
