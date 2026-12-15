@@ -369,7 +369,7 @@ TB_B <- TB %>%
 
 ```
 
-### Memo
+### Memo (roughly 3 pages without tables)
 
 Dear \[policymaker for health ministry\],
 
